@@ -1,3 +1,4 @@
+import math
 import signal
 import traceback
 
@@ -40,13 +41,22 @@ class TimeoutDecorator(StepDecorator):
     def init(self):
         # Initialize secs in __init__ so other decorators could safely use this
         # value without worrying about decorator order.
-        # Convert values in attributes to type:int since they can be type:str
-        # when passed using the CLI option --with.
-        self.secs = (
-            int(self.attributes["hours"]) * 3600
-            + int(self.attributes["minutes"]) * 60
-            + int(self.attributes["seconds"])
-        )
+        # Values can be type:str when passed using the CLI option --with, so
+        # convert them to float and scale before truncating to whole seconds:
+        # hours=0.5 is 30 minutes and minutes=1.5 is 90 seconds.
+        secs = 0.0
+        for unit, factor in (("hours", 3600), ("minutes", 60), ("seconds", 1)):
+            raw = self.attributes[unit]
+            try:
+                value = float(raw)
+            except (TypeError, ValueError):
+                value = float("nan")
+            if not math.isfinite(value) or value < 0:
+                raise MetaflowException(
+                    "@timeout %s must be a non-negative number, got %r." % (unit, raw)
+                )
+            secs += value * factor
+        self.secs = int(secs)
 
     def step_init(self, flow, graph, step, decos, environment, flow_datastore, logger):
         self.logger = logger
